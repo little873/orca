@@ -175,7 +175,7 @@ export function renderTotpEnrollPage({ issuerName, email, secretBase32, qrSvg, e
     `
     <div class="brand">${escapeHtml(issuerName)} · 强制二次验证</div>
     <h1>首次登录请绑定身份验证器</h1>
-    <p class="sub">账号 <strong>${escapeHtml(email)}</strong> 尚未绑定 2FA。请使用 Google Authenticator、飞书验证器、1Password 或 Apple 密码扫描下方二维码，然后输入 6 位动态验证码完成绑定。</p>
+    <p class="sub">账号 <strong><!--email_off-->${escapeHtml(email)}<!--/email_off--></strong> 尚未绑定 2FA。请使用 Google Authenticator、飞书验证器、1Password 或 Apple 密码扫描下方二维码，然后输入 6 位动态验证码完成绑定。</p>
     ${error ? `<div class="alert error">${escapeHtml(error)}</div>` : ''}
     <div class="qr-box">${qrSvg}</div>
     <label>手动录入密钥（无法扫码时使用）</label>
@@ -195,7 +195,7 @@ export function renderTotpVerifyPage({ issuerName, email, error, actionPath = '/
     `
     <div class="brand">${escapeHtml(issuerName)} · 强制二次验证</div>
     <h1>${escapeHtml(heading)}</h1>
-    <p class="sub">账号 <strong>${escapeHtml(email)}</strong>，请打开身份验证器 App，输入当前 6 位动态验证码。</p>
+    <p class="sub">账号 <strong><!--email_off-->${escapeHtml(email)}<!--/email_off--></strong>，请打开身份验证器 App，输入当前 6 位动态验证码。</p>
     ${error ? `<div class="alert error">${escapeHtml(error)}</div>` : ''}
     <form method="POST" action="${escapeHtml(actionPath)}">
       <label for="code">6 位动态验证码</label>
@@ -241,7 +241,7 @@ export function renderServerApprovePage({ issuerName, reqRow, user, error, doneM
     `
     <div class="brand">${escapeHtml(issuerName)} · 服务器登录确认</div>
     <h1>确认授权这台主机登录？</h1>
-    <p class="sub">已通过 2FA 验证的账号：<strong>${escapeHtml(user.email)}</strong></p>
+    <p class="sub">已通过 2FA 验证的账号：<strong><!--email_off-->${escapeHtml(user.email)}<!--/email_off--></strong></p>
     ${error ? `<div class="alert error">${escapeHtml(error)}</div>` : ''}
     <div class="code-box" style="margin-bottom: 14px;">
       核对码：<strong>${escapeHtml(reqRow.user_code)}</strong><br/>

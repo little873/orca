@@ -109,6 +109,8 @@ test('mandatory TOTP 2FA gates PKCE login, session, refresh, and ES256 relay JWT
       })
     })
     assert.equal(loginRes.status, 200)
+    const csp = loginRes.headers.get('content-security-policy') || ''
+    assert.equal(csp.includes("form-action 'self'"), false, 'CSP must not block OAuth2 loopback redirects')
     const enrollHtml = await loginRes.text()
     assert.match(enrollHtml, /<svg/)
     const pre2faCookie = collectCookieHeader(loginRes)

@@ -151,9 +151,10 @@ function sendHtml(res, statusCode, html, extraHeaders = {}) {
   setBaseSecurityHeaders(res)
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
+  // Omit form-action so Chromium allows OAuth2 302 form redirects to http://127.0.0.1:<port>/auth/callback.
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
   )
   for (const [k, v] of Object.entries(extraHeaders)) {
     res.setHeader(k, v)

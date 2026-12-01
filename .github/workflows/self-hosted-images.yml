@@ -1,0 +1,102 @@
+name: Publish Self-Hosted Images
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'self-hosted-v*'
+    paths:
+      - 'deploy/self-hosted/**'
+      - 'cloud/apps/relay/**'
+      - 'cloud/packages/relay-contract/**'
+      - 'cloud/packages/postgres-schema/**'
+      - 'cloud/package.json'
+      - 'cloud/pnpm-lock.yaml'
+      - 'cloud/pnpm-workspace.yaml'
+      - '.github/workflows/self-hosted-images.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test-auth:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install orca-auth dependencies
+        working-directory: deploy/self-hosted/orca-auth
+        run: npm ci --no-audit --no-fund
+      - name: Run orca-auth unit and security tests
+        working-directory: deploy/self-hosted/orca-auth
+        run: npm test
+
+  publish-auth:
+    needs: test-auth
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compute metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/orca-auth
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=match,pattern=self-hosted-v(.*),group=1
+      - name: Build and push orca-auth
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/self-hosted/orca-auth
+          file: deploy/self-hosted/orca-auth/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=orca-auth
+          cache-to: type=gha,mode=max,scope=orca-auth
+
+  publish-relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compute metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/orca-relay
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=match,pattern=self-hosted-v(.*),group=1
+      - name: Build and push orca-relay
+        uses: docker/build-push-action@v6
+        with:
+          context: cloud
+          file: cloud/apps/relay/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=orca-relay
+          cache-to: type=gha,mode=max,scope=orca-relay

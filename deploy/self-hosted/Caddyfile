@@ -1,0 +1,24 @@
+{
+	admin off
+}
+
+{$CADDY_SITE_ADDRESS:orca.example.com} {
+	# Block internal Google-OIDC relay admin routes from public exposure.
+	@relay_admin path /v1/admin/*
+	respond @relay_admin 403
+
+	# Route Orca Relay HTTP + WebSocket paths to orca-relay.
+	@relay path /health /ready /v1/regions /v1/assign /v1/resolve /v1/connect/* /v1/host/*
+	handle @relay {
+		reverse_proxy orca-relay:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Route Auth, mandatory 2FA UI, JWKS, invite registration, and /admin to orca-auth.
+	handle {
+		reverse_proxy orca-auth:8081 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+}

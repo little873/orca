@@ -1,0 +1,97 @@
+services:
+  init-permissions:
+    image: busybox:1.37-musl
+    command:
+      - sh
+      - -c
+      - mkdir -p /relay-data /auth-data && chown -R 1000:1000 /relay-data /auth-data
+    volumes:
+      - orca-relay-data:/relay-data
+      - orca-auth-data:/auth-data
+    restart: "no"
+
+  orca-auth:
+    image: ${ORCA_AUTH_IMAGE:-ghcr.io/little873/orca-auth:latest}
+    depends_on:
+      init-permissions:
+        condition: service_completed_successfully
+    environment:
+      PORT: 8081
+      ORCA_AUTH_PUBLIC_URL: ${ORCA_PUBLIC_URL:?Set ORCA_PUBLIC_URL in .env, e.g. https://orca.example.com}
+      ORCA_AUTH_COOKIE_SECRET: ${ORCA_AUTH_COOKIE_SECRET:?Set ORCA_AUTH_COOKIE_SECRET (>=32 chars) in .env}
+      ORCA_AUTH_ADMIN_TOKEN: ${ORCA_AUTH_ADMIN_TOKEN:?Set ORCA_AUTH_ADMIN_TOKEN (>=24 chars) in .env}
+      ORCA_AUTH_DATA_DIR: /data/auth
+      ORCA_AUTH_ISSUER_NAME: ${ORCA_AUTH_ISSUER_NAME:-Orca Team}
+      ORCA_AUTH_ORG_ID: ${ORCA_AUTH_ORG_ID:-org_team}
+      ORCA_AUTH_ORG_NAME: ${ORCA_AUTH_ORG_NAME:-Team}
+      ORCA_AUTH_BOOTSTRAP_ADMIN_EMAIL: ${ORCA_AUTH_BOOTSTRAP_ADMIN_EMAIL:-}
+      ORCA_AUTH_BOOTSTRAP_ADMIN_PASSWORD: ${ORCA_AUTH_BOOTSTRAP_ADMIN_PASSWORD:-}
+      ORCA_AUTH_BOOTSTRAP_ADMIN_NAME: ${ORCA_AUTH_BOOTSTRAP_ADMIN_NAME:-Admin}
+    volumes:
+      - orca-auth-data:/data/auth
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 256m
+    restart: unless-stopped
+
+  orca-relay:
+    image: ${ORCA_RELAY_IMAGE:-ghcr.io/little873/orca-relay:latest}
+    depends_on:
+      init-permissions:
+        condition: service_completed_successfully
+      orca-auth:
+        condition: service_healthy
+    environment:
+      PORT: 8080
+      ORCA_RELAY_ROLE: combined
+      ORCA_RELAY_CELL_ID: combined
+      ORCA_RELAY_REGION: ${ORCA_RELAY_REGION:-asia-east2}
+      ORCA_RELAY_PUBLIC_URL: ${ORCA_PUBLIC_URL:?Set ORCA_PUBLIC_URL in .env}
+      ORCA_RELAY_CELL_URL: ${ORCA_PUBLIC_URL:?Set ORCA_PUBLIC_URL in .env}
+      ORCA_RELAY_AUTH_ISSUER: ${ORCA_PUBLIC_URL:?Set ORCA_PUBLIC_URL in .env}
+      ORCA_RELAY_AUTH_AUDIENCE: orca-relay
+      ORCA_RELAY_JWKS_URL: http://orca-auth:8081/.well-known/jwks.json
+      ORCA_RELAY_ASSIGNMENT_SIGNING_KEY: ${ORCA_RELAY_ASSIGNMENT_SIGNING_KEY:?Set ORCA_RELAY_ASSIGNMENT_SIGNING_KEY (>=32 chars) in .env}
+      ORCA_RELAY_ADMIN_AUDIENCE: ${ORCA_PUBLIC_URL:?Set ORCA_PUBLIC_URL in .env}
+      ORCA_RELAY_DEPLOY_SERVICE_ACCOUNT: deploy@self-hosted.invalid
+      ORCA_RELAY_REGIONAL_PLACEMENT_ENABLED: "false"
+      ORCA_RELAY_DATA_DIR: /data/relay
+    volumes:
+      - orca-relay-data:/data/relay
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 512m
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      orca-auth:
+        condition: service_healthy
+      orca-relay:
+        condition: service_healthy
+    environment:
+      CADDY_SITE_ADDRESS: ${CADDY_SITE_ADDRESS:?Set CADDY_SITE_ADDRESS in .env (e.g. orca.example.com or :80)}
+    ports:
+      - "${ORCA_HTTP_BIND:-80:80}"
+      - "${ORCA_HTTPS_BIND:-443:443}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 128m
+    restart: unless-stopped
+
+volumes:
+  orca-auth-data:
+  orca-relay-data:
+  caddy-data:
+  caddy-config:

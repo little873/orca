@@ -15,6 +15,19 @@
 		}
 	}
 
+	# Route Orca Webhook-only Connector (long-poll control plane + public /hooks/* receiver) to orca-connector.
+	@connector path /connector/health /v1/connector/* /hooks/*
+	handle @connector {
+		reverse_proxy orca-connector:8082 {
+			header_up X-Forwarded-Proto {scheme}
+			flush_interval -1
+			transport http {
+				read_timeout 120s
+				response_header_timeout 120s
+			}
+		}
+	}
+
 	# Route Auth, mandatory 2FA UI, JWKS, invite registration, and /admin to orca-auth.
 	handle {
 		reverse_proxy orca-auth:8081 {

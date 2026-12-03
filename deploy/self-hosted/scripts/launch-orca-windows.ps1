@@ -12,9 +12,12 @@ if (-not (Test-Path $OrcaExe)) {
 
 $env:ORCA_CLOUD_API_URL = $CleanUrl
 $env:ORCA_RELAY_URL = $CleanUrl
+if (-not $env:ORCA_CONNECTOR_URL) {
+  $env:ORCA_CONNECTOR_URL = $CleanUrl
+}
 if (-not $env:ORCA_MOBILE_PUSH_MODE) {
   $env:ORCA_MOBILE_PUSH_MODE = "disabled"
 }
 
-Write-Host "Launching Orca Desktop -> $CleanUrl (push=$env:ORCA_MOBILE_PUSH_MODE)"
+Write-Host "Launching Orca Desktop -> $CleanUrl (connector=$env:ORCA_CONNECTOR_URL, push=$env:ORCA_MOBILE_PUSH_MODE)"
 Start-Process -FilePath $OrcaExe

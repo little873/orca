@@ -3,7 +3,8 @@
 本目录提供一套轻量、单域名即可运行的 Orca 私有化部署方案，包含：
 
 - **`orca-relay`**：开源 Orca Relay 中转服务（`combined` 单进程模式 + SQLite，无需额外数据库），负责让手机 App 在无 VPN/Tailscale 下通过端到端加密通道连接内网/个人电脑上的 Orca。
-- **`orca-auth`**：极轻量自建认证服务（Node.js 24 + SQLite，常驻内存约 50~80 MB），实现 Orca `/v1/desktop/auth/*`、ES256 Relay JWT 签发与 JWKS，并**强制所有用户启用 TOTP 二次验证（2FA）**（支持 Google Authenticator / 飞书验证器 / 1Password / Apple 密码）。
+- **`orca-auth`**：极轻量自建认证服务（Node.js 24 + SQLite，常驻内存约 50~80 MB），实现 Orca `/v1/desktop/auth/*`、ES256 Relay & Connector JWT 签发与 JWKS，并**强制所有用户启用 TOTP 二次验证（2FA）**（支持 Google Authenticator / 飞书验证器 / 1Password / Apple 密码）。
+- **`orca-connector`**：极轻量 Webhook-only Connector 服务（Node.js 24 + SQLite，零外部依赖），实现 `/v1/connector/*` 机器注册、长轮询投递、离线暂存补发、Webhook 生命周期管理与公网入站接收 `/hooks/:hookId[/:key]`，支持 GitLab / 飞书 / Jenkins / 任意 HTTP Webhook 原生触发 Orca Bot `webhook.call` 自动化。
 - **`caddy`**：单域名路径分流与自动 HTTPS（也可切换为纯 HTTP 挂在现有 Nginx/Caddy 之后）。
 
 整体内存占用约 **150 ~ 300 MB**，适合直接托管在 2C4G 或 2C3.5G 云主机上。
@@ -16,9 +17,10 @@
 1. 准备 1 个解析到本服务器的域名（例如 `orca.example.com`）。
    > Orca Relay 与桌面端强制要求非本机环境必须使用 `https://`。
 2. 服务器已安装 Docker 与 Docker Compose v2。
-3. 镜像已通过 GitHub Actions 发布到 GHCR：
+3. 镜像已发布到 GHCR（或在服务器本地 `docker build` 构建 `orca-auth` / `orca-connector`）：
    - `ghcr.io/little873/orca-auth:latest`
    - `ghcr.io/little873/orca-relay:latest`
+   - `ghcr.io/little873/orca-connector:latest`
    > 如仓库或 Package 设为私有，先执行 `docker login ghcr.io`。
 
 ### 部署步骤
@@ -55,6 +57,7 @@ docker compose up -d
 curl -fsS https://orca.你的域名/health
 curl -fsS https://orca.你的域名/ready
 curl -fsS https://orca.你的域名/auth/health
+curl -fsS https://orca.你的域名/connector/health
 curl -fsS https://orca.你的域名/.well-known/jwks.json
 ```
 
@@ -133,6 +136,8 @@ docker compose exec orca-auth node src/cli.mjs disable-user bob@company.com
 
 启动后在 Orca 中点击登录 → 浏览器打开 `https://orca.你的域名` → 输入邮箱密码 → 输入 6 位 TOTP 动态码（首次登录扫码绑定）→ 自动回调登录完成。
 
+> 启动脚本会自动注入 `ORCA_CLOUD_API_URL`、`ORCA_RELAY_URL` 与 `ORCA_CONNECTOR_URL`（均默认指向你的私有化域名）。如果你此前已在运行旧脚本，**升级服务端后需要完全退出 Orca 并用新版脚本重新启动**，使 `ORCA_CONNECTOR_URL` 生效。
+
 ### 手机 App（官方商店原版即可）
 1. 在 App Store / Google Play 安装官方 Orca Mobile App。
 2. 在已登录私有服务的电脑 Orca 中打开手机配对二维码（或执行 `orca pair --mobile --relay`）。
@@ -142,13 +147,51 @@ docker compose exec orca-auth node src/cli.mjs disable-user bob@company.com
 
 ---
 
-## 4. 升级与备份
+## 4. 使用原生 Webhook 自动化（GitLab / 飞书 / Jenkins 等）
+
+`orca-connector` 已实现 Orca 原生 `webhook.call` 协议（Webhook-only 模式，无需重新打包桌面端）。
+
+### 1) 创建 Webhook 自动化
+```bash
+# 示例：仅当 GitLab MR 打开或更新时触发「PR 助手」
+orca automations create \
+  --bot "PR 助手" \
+  --name "GitLab MR 评审" \
+  --on 'webhook.call where="body.object_kind = merge_request" where="body.object_attributes.action in open,reopen,update" subject-from="body.object_attributes.iid" pick="body.project.path_with_namespace,body.object_attributes.title,body.object_attributes.url"' \
+  --prompt "查看收到的 GitLab MR Webhook 负载并完成代码评审。"
+```
+
+### 2) 复制 Webhook URL 并配置到 GitLab
+1. 在 Orca 桌面端打开对应自动化卡片，点击 **Copy URL**，得到形如：
+   `https://orca.你的域名/hooks/wh_xxxxxxxxxxxxxxxx/orcawh_yyyyyyyyyyyy...`
+2. 在 GitLab 项目的 **Settings → Webhooks** 中，支持两种配置方式：
+   - **方式 A（推荐，最简）**：直接把完整 URL（含 `/orcawh_...`）填到 GitLab 的 **URL** 框，**Secret token** 留空即可。
+   - **方式 B（使用 `X-Gitlab-Token` Header）**：把不含 key 的 URL（`https://orca.你的域名/hooks/wh_xxxxxxxxxxxxxxxx`）填到 **URL** 框，把 `orcawh_yyyyyyyyyyyy...` 填到 GitLab 的 **Secret token** 框；或者两者同时填写同一 key（`orca-connector` 会以恒定时间校验，并自动剥离 `X-Gitlab-Token` / `Authorization` / `Cookie` 等敏感头，不会透传给过滤器和 Bot）。
+3. 勾选 `Push events` / `Merge request events` 等事件并保存测试。
+
+### 3) 常用排查命令
+```bash
+orca webhooks list --bot "PR 助手"
+orca webhooks show --hook <hookId>
+orca webhooks calls --hook <hookId>
+orca webhooks check --hook <hookId>
+```
+
+---
+
+## 5. 升级与备份
 
 ```bash
 # 升级到最新镜像
 docker compose pull && docker compose up -d
 
+# 如直接从源码目录本地构建 orca-auth 与 orca-connector：
+docker build -t ghcr.io/little873/orca-auth:latest ./orca-auth
+docker build -t ghcr.io/little873/orca-connector:latest ./orca-connector
+docker compose up -d
+
 # 数据卷说明
 # - orca-auth-data (/data/auth/auth.sqlite)：用户、2FA 密钥、ES256 签发密钥
 # - orca-relay-data (/data/relay)：Relay 主机分配与设备凭证状态
+# - orca-connector-data (/data/connector/connector.sqlite)：机器注册状态、Webhook 密钥与过滤规则、调用记录与离线待投递队列
 ```

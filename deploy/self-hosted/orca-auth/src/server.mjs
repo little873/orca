@@ -24,6 +24,7 @@ import {
 
 const MAX_BODY_BYTES = 64 * 1024
 const RELAY_HOST_ID_RE = /^[A-Za-z0-9_-]{16}$/
+const CONNECTOR_MACHINE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/
 const PRE2FA_COOKIE = 'orca_pre2fa'
 const ADMIN_COOKIE = 'orca_admin'
 const SERVER_APPROVE_COOKIE = 'orca_server_2fa'
@@ -981,9 +982,40 @@ export function createAuthServer({ config, db }) {
         return
       }
 
-      // --- Connector token stub (self-hosted has no hosted connector service) ---
+      // --- Desktop JSON API: Mint ES256 Connector JWT ---
       if (method === 'POST' && pathname === '/v1/desktop/auth/connector-token') {
-        sendJson(res, 501, { error: 'connector_not_configured' })
+        const accessToken = readBearer(req)
+        const sessionRow = accessToken ? db.getActiveSessionByAccessToken(accessToken) : null
+        const user = requireActive2faUser(sessionRow)
+        if (!sessionRow || !user) {
+          sendJson(res, 401, { error: 'unauthorized' })
+          return
+        }
+        const body = await readJsonBody(req)
+        const machineId = typeof body.machineId === 'string' ? body.machineId.trim() : ''
+        if (!CONNECTOR_MACHINE_ID_RE.test(machineId)) {
+          sendJson(res, 400, { error: 'invalid_machine_id' })
+          return
+        }
+
+        const nowMs = Date.now()
+        const expiresAt = nowMs + config.connectorTokenTtlMs
+        const connectorToken = signEs256Jwt({
+          kid: db.activeKey.kid,
+          privateKeyPem: db.activeKey.privateKeyPem,
+          payload: {
+            iss: config.publicUrl,
+            aud: 'orca-connector',
+            sub: user.id,
+            mid: machineId,
+            prof: sessionRow.cloud_profile_id,
+            org: sessionRow.org_id,
+            purpose: 'connector-machine',
+            iat: Math.floor(nowMs / 1000),
+            exp: Math.floor(expiresAt / 1000)
+          }
+        })
+        sendJson(res, 200, { connectorToken, expiresAt })
         return
       }
 

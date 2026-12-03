@@ -61,6 +61,14 @@ export function loadAuthConfig(env = process.env) {
   const relayTokenTtlMs =
     parsePositiveInt(env.ORCA_AUTH_RELAY_TOKEN_TTL_SECONDS, 900, 120, 3600, 'ORCA_AUTH_RELAY_TOKEN_TTL_SECONDS') *
     1000
+  const connectorTokenTtlMs =
+    parsePositiveInt(
+      env.ORCA_AUTH_CONNECTOR_TOKEN_TTL_SECONDS,
+      300,
+      120,
+      3600,
+      'ORCA_AUTH_CONNECTOR_TOKEN_TTL_SECONDS'
+    ) * 1000
 
   const bootstrapAdminEmail = (env.ORCA_AUTH_BOOTSTRAP_ADMIN_EMAIL ?? '').trim().toLowerCase() || undefined
   const bootstrapAdminPassword = (env.ORCA_AUTH_BOOTSTRAP_ADMIN_PASSWORD ?? '').trim() || undefined
@@ -87,6 +95,7 @@ export function loadAuthConfig(env = process.env) {
     accessTokenTtlMs,
     refreshTokenTtlMs,
     relayTokenTtlMs,
+    connectorTokenTtlMs,
     bootstrapAdminEmail,
     bootstrapAdminPassword,
     bootstrapAdminName,

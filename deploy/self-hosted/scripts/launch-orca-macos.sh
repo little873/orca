@@ -20,7 +20,8 @@ fi
 
 export ORCA_CLOUD_API_URL="$SELF_HOSTED_URL"
 export ORCA_RELAY_URL="$SELF_HOSTED_URL"
+export ORCA_CONNECTOR_URL="${ORCA_CONNECTOR_URL:-$SELF_HOSTED_URL}"
 export ORCA_MOBILE_PUSH_MODE="${ORCA_MOBILE_PUSH_MODE:-disabled}"
 
-echo "Launching Orca Desktop -> $SELF_HOSTED_URL (push=$ORCA_MOBILE_PUSH_MODE)"
+echo "Launching Orca Desktop -> $SELF_HOSTED_URL (connector=$ORCA_CONNECTOR_URL, push=$ORCA_MOBILE_PUSH_MODE)"
 nohup "$APP_BIN" >/dev/null 2>&1 &

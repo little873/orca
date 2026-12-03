@@ -246,6 +246,60 @@ test('mandatory TOTP 2FA gates PKCE login, session, refresh, and ES256 relay JWT
     )
     assert.equal(sigOk, true)
 
+    // 7b. Mint ES256 Connector JWT and verify claims, signature, and validation refusals
+    const unauthConnRes = await fetch(`${ctx.baseUrl}/v1/desktop/auth/connector-token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ machineId: '11111111-2222-4333-8444-555555555555' })
+    })
+    assert.equal(unauthConnRes.status, 401)
+
+    const badMachineRes = await fetch(`${ctx.baseUrl}/v1/desktop/auth/connector-token`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ machineId: 'bad machine id!' })
+    })
+    assert.equal(badMachineRes.status, 400)
+    assert.equal((await badMachineRes.json()).error, 'invalid_machine_id')
+
+    const machineId = '11111111-2222-4333-8444-555555555555'
+    const connTokRes = await fetch(`${ctx.baseUrl}/v1/desktop/auth/connector-token`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ machineId })
+    })
+    assert.equal(connTokRes.status, 200)
+    const { connectorToken, expiresAt: connExpiresAt } = await connTokRes.json()
+    assert.ok(typeof connectorToken === 'string' && connectorToken.length > 20)
+    assert.ok(Number.isInteger(connExpiresAt) && connExpiresAt > Date.now())
+
+    const [chB64, cpB64, csB64] = connectorToken.split('.')
+    const cHeader = JSON.parse(fromBase64Url(chB64).toString('utf8'))
+    const cPayload = JSON.parse(fromBase64Url(cpB64).toString('utf8'))
+    assert.equal(cHeader.alg, 'ES256')
+    assert.equal(cHeader.kid, jwks.keys[0].kid)
+    assert.equal(cPayload.iss, ctx.baseUrl)
+    assert.equal(cPayload.aud, 'orca-connector')
+    assert.equal(cPayload.sub, user.id)
+    assert.equal(cPayload.mid, machineId)
+    assert.equal(cPayload.prof, session.cloud.cloudProfileId)
+    assert.equal(cPayload.org, ctx.config.orgId)
+    assert.equal(cPayload.purpose, 'connector-machine')
+    assert.ok(cPayload.exp > cPayload.iat)
+    const connSigOk = verify(
+      'sha256',
+      Buffer.from(`${chB64}.${cpB64}`, 'utf8'),
+      { key: pubKeyObj, dsaEncoding: 'ieee-p1363' },
+      fromBase64Url(csB64)
+    )
+    assert.equal(connSigOk, true)
+
     // 8. Refresh rotation + 60s grace window
     const refresh1 = await fetch(`${ctx.baseUrl}/v1/desktop/auth/refresh`, {
       method: 'POST',
@@ -265,7 +319,7 @@ test('mandatory TOTP 2FA gates PKCE login, session, refresh, and ES256 relay JWT
     assert.equal(refreshGrace.status, 200)
     const rotated2 = await refreshGrace.json()
 
-    // 9. Resetting 2FA immediately revokes sessions & blocks relay token minting
+    // 9. Resetting 2FA immediately revokes sessions & blocks relay + connector token minting
     ctx.db.resetUserTotp(user.id)
     const blockedRelay = await fetch(`${ctx.baseUrl}/v1/desktop/auth/relay-token`, {
       method: 'POST',
@@ -276,6 +330,16 @@ test('mandatory TOTP 2FA gates PKCE login, session, refresh, and ES256 relay JWT
       body: JSON.stringify({ relayHostId, hostPublicKeyB64 })
     })
     assert.equal(blockedRelay.status, 401)
+
+    const blockedConnector = await fetch(`${ctx.baseUrl}/v1/desktop/auth/connector-token`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${rotated2.accessToken}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ machineId })
+    })
+    assert.equal(blockedConnector.status, 401)
   } finally {
     await ctx.close()
   }
